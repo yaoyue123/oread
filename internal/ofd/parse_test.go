@@ -34,7 +34,7 @@ func writeTestOFD(t *testing.T) string {
 	add("Doc_0/Pages/Page_0/Content.xml", `<?xml version="1.0" encoding="UTF-8"?>
 <Page><Area><PhysicalBox>0 0 210 297</PhysicalBox></Area><Layer>
 <TextObject Boundary="20 20 100 10" Size="5" FillColor="#000000"><TextCode>Hello 开阅</TextCode></TextObject>
-<PathObject Boundary="20 40 50 20" LineWidth="0.5" Stroke="true" Fill="false" StrokeColor="#FF0000"><AbbreviatedData>M 20 40 L 70 40 L 70 60 Z</AbbreviatedData></PathObject>
+<PathObject Boundary="20 40 50 20" LineWidth="0.5" Stroke="true" Fill="false" StrokeColor="#FF0000"><AbbreviatedData>M 0 0 L 50 0 L 50 20 Z</AbbreviatedData></PathObject>
 </Layer></Page>`)
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)

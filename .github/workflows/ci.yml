@@ -11,16 +11,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
-        go: ["1.21", "1.22"]
+        go: ["1.26", "1.27"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go }}
-      - name: Build
-        run: go build ./...
-      - name: Test
-        run: go test ./...
-      - name: Vet
-        run: go vet ./...
+      - name: Build CLI
+        run: go build ./cmd/kaiyue
+      - name: Test core
+        run: go test ./internal/...
+      - name: Vet core
+        run: go vet ./internal/... ./cmd/...

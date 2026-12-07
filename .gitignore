@@ -4,6 +4,10 @@ kaiyue.exe
 *.exe
 *.dll
 *.dylib
+build/bin/
+
+# 真实样本不入库（版权/隐私）
+testdata/real/
 
 # 测试输出
 testdata/*.pdf

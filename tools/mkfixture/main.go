@@ -29,8 +29,8 @@ func main() {
 <Page><Area><PhysicalBox>0 0 210 297</PhysicalBox></Area><Layer>
 <TextObject Boundary="20 20 170 15" Size="7" FillColor="#111111"><TextCode>开阅 KaiYue - OFD/CAJ 阅读器</TextCode></TextObject>
 <TextObject Boundary="20 35 170 10" Size="4" FillColor="#444444"><TextCode>这是一个合成的 OFD 测试文件。Hello, OFD!</TextCode></TextObject>
-<PathObject Boundary="20 55 170 0.5" LineWidth="0.6" Stroke="true" Fill="false" StrokeColor="#4f8cff"><AbbreviatedData>M 20 55 L 190 55</AbbreviatedData></PathObject>
-<PathObject Boundary="20 70 40 25" LineWidth="0.8" Stroke="true" Fill="true" StrokeColor="#333333" FillColor="#dbe7ff"><AbbreviatedData>M 20 70 L 60 70 L 60 95 L 20 95 Z</AbbreviatedData></PathObject>
+<PathObject Boundary="20 55 170 0.5" LineWidth="0.6" Stroke="true" Fill="false" StrokeColor="#4f8cff"><AbbreviatedData>M 0 0 L 170 0</AbbreviatedData></PathObject>
+<PathObject Boundary="20 70 40 25" LineWidth="0.8" Stroke="true" Fill="true" StrokeColor="#333333" FillColor="#dbe7ff"><AbbreviatedData>M 0 0 L 40 0 L 40 25 L 0 25 Z</AbbreviatedData></PathObject>
 </Layer></Page>`)
 	if err := zw.Close(); err != nil {
 		panic(err)

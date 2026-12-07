@@ -13,6 +13,10 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/transform"
 )
 
 // Open 打开并解析一个 OFD 文件。
@@ -26,11 +30,7 @@ func Open(filename string) (*Document, error) {
 }
 
 func parseZip(zr *zip.Reader) (*Document, error) {
-	root, err := findFile(zr, "OFD.xml")
-	if err != nil {
-		return nil, err
-	}
-	rootData, err := readZipFile(root)
+	rootData, err := readXMLFile(zr, "OFD.xml")
 	if err != nil {
 		return nil, err
 	}
@@ -48,11 +48,7 @@ func parseZip(zr *zip.Reader) (*Document, error) {
 	if docRoot == "" {
 		return nil, fmt.Errorf("OFD.xml: no DocRoot")
 	}
-	docFile, err := findFile(zr, docRoot)
-	if err != nil {
-		return nil, err
-	}
-	docData, err := readZipFile(docFile)
+	docData, err := readXMLFile(zr, docRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -69,78 +65,53 @@ func parseZip(zr *zip.Reader) (*Document, error) {
 	}
 	res := buildResourceMap(zr, baseDir)
 
+	// 模板（发票的红头/背景/线条常在模板里）
+	var templateObjects []Object
+	if d.CommonData.TemplatePage.BaseLoc != "" {
+		tplPath := path.Join(baseDir, strings.TrimPrefix(d.CommonData.TemplatePage.BaseLoc, "/"))
+		templateObjects, _ = parseContentObjects(zr, tplPath)
+	}
+
 	for _, p := range d.Pages.Page {
 		if p.BaseLoc == "" {
 			continue
 		}
 		contentPath := path.Join(baseDir, strings.TrimPrefix(p.BaseLoc, "/"))
-		cf, err := findFile(zr, contentPath)
+		page, err := parsePage(zr, contentPath)
 		if err != nil {
 			// 有些 OFD 的 BaseLoc 是绝对路径；再试一次不带 baseDir。
-			cf, err = findFile(zr, strings.TrimPrefix(p.BaseLoc, "/"))
+			page, err = parsePage(zr, strings.TrimPrefix(p.BaseLoc, "/"))
 			if err != nil {
 				return nil, fmt.Errorf("page %s: %w", p.ID, err)
 			}
 		}
-		data, err := readZipFile(cf)
-		if err != nil {
-			return nil, err
-		}
-		var page ofdPage
-		if err := xml.Unmarshal(data, &page); err != nil {
-			return nil, fmt.Errorf("parse %s: %w", contentPath, err)
-		}
-		box := parseRect(page.Area.PhysicalBox)
+		box := page.box
 		if box.W == 0 || box.H == 0 {
 			box = pageBox
 		}
 		if box.W == 0 || box.H == 0 {
 			box = Rect{0, 0, 210, 297}
 		}
+		// 模板在前，页面内容在后。
 		pg := Page{ID: p.ID, PhysicalBox: box}
-		for _, layer := range page.Layer {
-			for _, t := range layer.Text {
-				boundary := parseRect(t.Boundary)
-				pg.Objects = append(pg.Objects, TextObject{
-					Boundary:      boundary,
-					Text:          strings.TrimSpace(t.TextCode),
-					Font:          t.Font,
-					Size:          parseFloat(t.Size, 3.5),
-					FillColor:     t.FillColor,
-					StrokeColor:   t.StrokeColor,
-					LineWidth:     parseFloat(t.LineWidth, 0),
-					Weight:        parseFloat(t.Weight, 400),
-					LetterSpacing: parseFloat(t.LetterSpacing, 0),
-					Stroke:        parseBool(t.Stroke),
-				})
-				pg.Text += t.TextCode
-			}
-			for _, pth := range layer.Path {
-				pg.Objects = append(pg.Objects, PathObject{
-					Boundary:    parseRect(pth.Boundary),
-					Data:        pth.AbbreviatedData,
-					LineWidth:   parseFloat(pth.LineWidth, 0.5),
-					StrokeColor: pth.StrokeColor,
-					FillColor:   pth.FillColor,
-					Stroke:      parseBoolDefault(pth.Stroke, true),
-					Fill:        parseBool(pth.Fill),
-				})
-			}
-			for _, im := range layer.Image {
-				obj := ImageObject{
-					Boundary:   parseRect(im.Boundary),
-					ResourceID: im.ResourceID,
-				}
-				if zf, ok := res[normalizeResID(im.ResourceID)]; ok {
+		pg.Objects = append(pg.Objects, templateObjects...)
+		pg.Objects = append(pg.Objects, page.objects...)
+
+		for i := range pg.Objects {
+			switch o := pg.Objects[i].(type) {
+			case TextObject:
+				pg.Text += o.Text
+			case ImageObject:
+				if zf, ok := res[normalizeResID(o.ResourceID)]; ok {
 					if raw, err := readZipFile(zf); err == nil {
 						if cfg, format, err := image.DecodeConfig(bytes.NewReader(raw)); err == nil {
-							obj.Data = raw
-							obj.Format = format
-							obj.Name = fmt.Sprintf("img_%d_%d", len(pg.Objects), cfg.Width)
+							o.Data = raw
+							o.Format = format
+							o.Name = fmt.Sprintf("img_%d_%d", i, cfg.Width)
+							pg.Objects[i] = o
 						}
 					}
 				}
-				pg.Objects = append(pg.Objects, obj)
 			}
 		}
 		doc.Text += pg.Text
@@ -152,6 +123,103 @@ func parseZip(zr *zip.Reader) (*Document, error) {
 	return doc, nil
 }
 
+type parsedPage struct {
+	box     Rect
+	objects []Object
+}
+
+func parsePage(zr *zip.Reader, name string) (*parsedPage, error) {
+	data, err := readXMLFile(zr, name)
+	if err != nil {
+		return nil, err
+	}
+	var page ofdPage
+	if err := xml.Unmarshal(data, &page); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", name, err)
+	}
+	layers := page.Content.Layer
+	if len(layers) == 0 {
+		layers = page.Layer
+	}
+	return &parsedPage{
+		box:     parseRect(page.Area.PhysicalBox),
+		objects: objectsFromLayers(layers),
+	}, nil
+}
+
+func parseContentObjects(zr *zip.Reader, name string) ([]Object, error) {
+	p, err := parsePage(zr, name)
+	if err != nil {
+		return nil, err
+	}
+	return p.objects, nil
+}
+
+func objectsFromLayers(layers []ofdLayer) []Object {
+	var objects []Object
+	for _, layer := range layers {
+		for _, t := range layer.Text {
+			objects = append(objects, TextObject{
+				Boundary:      parseRect(t.Boundary),
+				Text:          strings.TrimSpace(t.TextCode),
+				Font:          t.Font,
+				Size:          parseFloat(t.Size, 3.5),
+				FillColor:     firstNonEmpty(t.FillColor.Value, t.FillColorAttr),
+				StrokeColor:   firstNonEmpty(t.StrokeColor.Value, t.StrokeAttr),
+				LineWidth:     parseFloat(t.LineWidth, 0),
+				Weight:        parseFloat(t.Weight, 400),
+				LetterSpacing: parseFloat(t.LetterSpacing, 0),
+				Stroke:        parseBool(t.Stroke),
+			})
+		}
+		for _, pth := range layer.Path {
+			strokeColor := firstNonEmpty(pth.StrokeColorEl.Value, pth.StrokeAttr)
+			fillColor := firstNonEmpty(pth.FillColorEl.Value, pth.FillAttr)
+			objects = append(objects, PathObject{
+				Boundary:    parseRect(pth.Boundary),
+				Data:        pth.AbbreviatedData,
+				LineWidth:   parseFloat(pth.LineWidth, 0.5),
+				StrokeColor: strokeColor,
+				FillColor:   fillColor,
+				Stroke:      parseBoolDefault(pth.Stroke, true),
+				Fill:        parseBool(pth.Fill),
+			})
+		}
+		for _, im := range layer.Image {
+			objects = append(objects, ImageObject{
+				Boundary:   parseRect(im.Boundary),
+				ResourceID: im.ResourceID,
+			})
+		}
+	}
+	return objects
+}
+
+func readXMLFile(zr *zip.Reader, name string) ([]byte, error) {
+	f, err := findFile(zr, name)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := readZipFile(f)
+	if err != nil {
+		return nil, err
+	}
+	return normalizeXML(raw), nil
+}
+
+// normalizeXML 处理国内 OFD 常见的“声明 UTF-8、实际 GBK”问题。
+func normalizeXML(data []byte) []byte {
+	if !utf8.Valid(data) {
+		if out, _, err := transform.Bytes(simplifiedchinese.GB18030.NewDecoder(), data); err == nil {
+			data = out
+		}
+	}
+	for _, enc := range []string{"GBK", "gbk", "GB2312", "gb2312", "GB18030", "gb18030"} {
+		data = bytes.ReplaceAll(data, []byte(`encoding="`+enc+`"`), []byte(`encoding="UTF-8"`))
+	}
+	return data
+}
+
 func findFile(zr *zip.Reader, name string) (*zip.File, error) {
 	name = strings.TrimPrefix(strings.ReplaceAll(name, "\\", "/"), "/")
 	for _, f := range zr.File {
@@ -159,7 +227,6 @@ func findFile(zr *zip.Reader, name string) (*zip.File, error) {
 			return f, nil
 		}
 	}
-	// 只有文件名匹配的兜底
 	base := path.Base(name)
 	for _, f := range zr.File {
 		if strings.EqualFold(path.Base(f.Name), base) {
@@ -184,7 +251,46 @@ func readZipFile(f *zip.File) ([]byte, error) {
 
 func buildResourceMap(zr *zip.Reader, baseDir string) map[string]*zip.File {
 	res := map[string]*zip.File{}
-	// 1) 目录里的图片：Image_0.png / 8.png 等
+
+	addCandidate := func(dir, base, id, file string) {
+		file = strings.TrimPrefix(file, "/")
+		if file == "" {
+			return
+		}
+		candidate := path.Join(dir, base, file)
+		for _, zf := range zr.File {
+			if strings.EqualFold(zf.Name, candidate) {
+				res[normalizeResID(id)] = zf
+				return
+			}
+		}
+	}
+
+	// DocumentRes.xml / PublicRes.xml / Res.xml
+	for _, f := range zr.File {
+		name := strings.ReplaceAll(f.Name, "\\", "/")
+		if !strings.HasSuffix(strings.ToLower(name), "res.xml") {
+			continue
+		}
+		raw, err := readZipFile(f)
+		if err != nil {
+			continue
+		}
+		raw = normalizeXML(raw)
+		var rx resXML
+		if err := xml.Unmarshal(raw, &rx); err != nil {
+			continue
+		}
+		dir := path.Dir(name)
+		for _, r := range rx.Res {
+			addCandidate(dir, rx.BaseLoc, r.ID, firstNonEmpty(r.BaseLoc, r.ResFile))
+		}
+		for _, m := range rx.MultiMedias.MultiMedia {
+			addCandidate(dir, rx.BaseLoc, m.ID, m.MediaFile)
+		}
+	}
+
+	// 兜底：Res/ 下的图片按文件名映射
 	for _, f := range zr.File {
 		name := strings.ReplaceAll(f.Name, "\\", "/")
 		if !strings.Contains(name, "/Res/") && !strings.HasPrefix(name, "Res/") {
@@ -198,36 +304,6 @@ func buildResourceMap(zr *zip.Reader, baseDir string) map[string]*zip.File {
 		res[normalizeResID(stem)] = f
 		if i := strings.LastIndex(stem, "_"); i >= 0 {
 			res[normalizeResID(stem[i+1:])] = f
-		}
-	}
-	// 2) Res.xml：ID -> BaseLoc/ResFile
-	for _, f := range zr.File {
-		name := strings.ReplaceAll(f.Name, "\\", "/")
-		if !strings.HasSuffix(strings.ToLower(name), "/res.xml") && !strings.EqualFold(name, "Res.xml") {
-			continue
-		}
-		raw, err := readZipFile(f)
-		if err != nil {
-			continue
-		}
-		var rx resXML
-		if err := xml.Unmarshal(raw, &rx); err != nil {
-			continue
-		}
-		dir := path.Dir(name)
-		for _, r := range rx.Res {
-			file := firstNonEmpty(r.BaseLoc, r.ResFile)
-			if file == "" {
-				continue
-			}
-			file = strings.TrimPrefix(file, "/")
-			candidate := path.Join(dir, file)
-			for _, zf := range zr.File {
-				if strings.EqualFold(zf.Name, candidate) {
-					res[normalizeResID(r.ID)] = zf
-					break
-				}
-			}
 		}
 	}
 	return res

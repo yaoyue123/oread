@@ -4,6 +4,10 @@
 
 - [github.com/jung-kurt/gofpdf](https://github.com/jung-kurt/gofpdf) — MIT License。
   仅用于 PDF 生成。若后续替换为自研 PDF writer，会同步移除。
+- [github.com/wailsapp/wails/v2](https://github.com/wailsapp/wails) — MIT License。
+  用于原生窗口与 Go↔前端绑定。
+- [golang.org/x/text](https://pkg.go.dev/golang.org/x/text) — BSD-3-Clause。
+  用于 GB18030/GBK 转码。
 
 ## 格式标准
 

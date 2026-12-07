@@ -145,11 +145,11 @@ func drawPath(pdf *gofpdf.Fpdf, o PathObject) {
 	} else if o.Fill {
 		style = "F"
 	}
-	drawPathData(pdf, o.Data)
+	drawPathData(pdf, o.Data, o.Boundary.X, o.Boundary.Y)
 	pdf.DrawPath(style)
 }
 
-func drawPathData(pdf *gofpdf.Fpdf, data string) {
+func drawPathData(pdf *gofpdf.Fpdf, data string, ox, oy float64) {
 	tokens := strings.Fields(data)
 	var cmd byte
 	var nums []float64
@@ -160,25 +160,25 @@ func drawPathData(pdf *gofpdf.Fpdf, data string) {
 		}
 		switch cmd {
 		case 'M':
-			pdf.MoveTo(nums[0], nums[1])
+			pdf.MoveTo(ox+nums[0], oy+nums[1])
 			for i := 2; i+1 < len(nums); i += 2 {
-				pdf.LineTo(nums[i], nums[i+1])
+				pdf.LineTo(ox+nums[i], oy+nums[i+1])
 			}
 		case 'L':
 			for i := 0; i+1 < len(nums); i += 2 {
-				pdf.LineTo(nums[i], nums[i+1])
+				pdf.LineTo(ox+nums[i], oy+nums[i+1])
 			}
 		case 'C':
 			if len(nums) >= 6 {
-				pdf.LineTo(nums[4], nums[5])
+				pdf.LineTo(ox+nums[4], oy+nums[5])
 			}
 		case 'Q':
 			if len(nums) >= 4 {
-				pdf.LineTo(nums[2], nums[3])
+				pdf.LineTo(ox+nums[2], oy+nums[3])
 			}
 		case 'A':
 			if len(nums) >= 7 {
-				pdf.LineTo(nums[5], nums[6])
+				pdf.LineTo(ox+nums[5], oy+nums[6])
 			}
 		case 'Z':
 			pdf.ClosePath()
@@ -240,6 +240,14 @@ func parseColor(s string) (int, int, int) {
 			r, _ := strconv.Atoi(strings.TrimSpace(parts[0]))
 			g, _ := strconv.Atoi(strings.TrimSpace(parts[1]))
 			b, _ := strconv.Atoi(strings.TrimSpace(parts[2]))
+			return clamp255(r), clamp255(g), clamp255(b)
+		}
+	}
+	if parts := strings.Fields(s); len(parts) == 3 {
+		r, e1 := strconv.Atoi(parts[0])
+		g, e2 := strconv.Atoi(parts[1])
+		b, e3 := strconv.Atoi(parts[2])
+		if e1 == nil && e2 == nil && e3 == nil {
 			return clamp255(r), clamp255(g), clamp255(b)
 		}
 	}
