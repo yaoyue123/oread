@@ -1,0 +1,18 @@
+# 构建产物
+kaiyue
+kaiyue.exe
+*.exe
+*.dll
+*.dylib
+
+# 测试输出
+testdata/*.pdf
+testdata/*.png
+testdata/*.jpg
+testdata/*.jpeg
+
+# 编辑器
+.idea/
+.vscode/
+*.swp
+.DS_Store

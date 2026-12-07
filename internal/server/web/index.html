@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开阅 KaiYue · OFD/CAJ 阅读器</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #2a2f3a; --text: #e8eaf0;
+    --muted: #9aa3b2; --accent: #4f8cff; --ok: #35c07f; --err: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  header { padding: 18px 24px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: baseline; gap: 12px; }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .5px; }
+  header span { color: var(--muted); font-size: 12px; }
+  main { display: grid; grid-template-columns: 360px 1fr; height: calc(100vh - 62px); }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; height: auto; } }
+  aside { padding: 18px; border-right: 1px solid var(--line); overflow: auto; }
+  .drop { border: 1.5px dashed var(--line); border-radius: 12px; padding: 26px 16px;
+    text-align: center; cursor: pointer; transition: .15s; background: var(--panel); }
+  .drop:hover, .drop.over { border-color: var(--accent); background: #1a2130; }
+  .drop b { color: var(--text); }
+  .drop p { color: var(--muted); margin: 6px 0 0; font-size: 12px; }
+  .meta { margin-top: 16px; font-size: 13px; color: var(--muted); white-space: pre-wrap; }
+  .meta b { color: var(--text); }
+  .text { margin-top: 12px; max-height: 220px; overflow: auto; padding: 10px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    font-size: 12px; color: #c9d2e3; white-space: pre-wrap; }
+  .err { color: var(--err); }
+  .ok { color: var(--ok); }
+  .btn { display: inline-block; margin-top: 10px; padding: 8px 12px; border-radius: 8px;
+    background: var(--accent); color: #fff; text-decoration: none; font-size: 13px; }
+  .btn[hidden] { display: none; }
+  section { padding: 12px; }
+  iframe { width: 100%; height: 100%; border: 0; background: #fff; border-radius: 8px; }
+  #empty { color: var(--muted); display: flex; align-items: center; justify-content: center;
+    height: 100%; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>开阅 KaiYue</h1>
+  <span>开源 OFD / CAJ 阅读器 + 转换器 · 本地处理，不上传</span>
+</header>
+<main>
+  <aside>
+    <div class="drop" id="drop">
+      <b>拖入 OFD / CAJ 文件</b>
+      <p>或点击选择；支持 .ofd .caj .kdh .nh .teb</p>
+      <input id="file" type="file" accept=".ofd,.caj,.kdh,.nh,.teb" hidden>
+    </div>
+    <div class="meta" id="meta"></div>
+    <div class="text" id="text" hidden></div>
+    <a class="btn" id="download" hidden download="converted.pdf">下载 PDF</a>
+  </aside>
+  <section>
+    <div id="empty">转换后的 PDF 会显示在这里</div>
+    <iframe id="pdf" hidden></iframe>
+  </section>
+</main>
+<script>
+const drop = document.getElementById('drop');
+const input = document.getElementById('file');
+const meta = document.getElementById('meta');
+const text = document.getElementById('text');
+const pdf = document.getElementById('pdf');
+const empty = document.getElementById('empty');
+const download = document.getElementById('download');
+let currentURL = null;
+
+drop.addEventListener('click', () => input.click());
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', e => {
+  e.preventDefault(); drop.classList.remove('over');
+  if (e.dataTransfer.files.length) handle(e.dataTransfer.files[0]);
+});
+input.addEventListener('change', () => { if (input.files.length) handle(input.files[0]); });
+
+async function handle(file) {
+  meta.className = 'meta';
+  meta.textContent = '正在解析：' + file.name + ' …';
+  text.hidden = true; pdf.hidden = true; empty.hidden = false; download.hidden = true;
+
+  const fd = new FormData(); fd.append('file', file, file.name);
+  try {
+    const r = await fetch('/api/info', { method: 'POST', body: fd });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    meta.className = 'meta';
+    if (j.kind === 'ofd') {
+      meta.innerHTML = `<b>OFD</b> · ${j.pages} 页` +
+        (j.title ? `<br>标题：${esc(j.title)}` : '') +
+        (j.author ? `<br>作者：${esc(j.author)}` : '');
+      if (j.text) { text.hidden = false; text.textContent = j.text; }
+    } else {
+      meta.innerHTML = `<b>CAJ 家族</b> · ${esc(j.variant)}` +
+        `<br>内嵌 PDF：${j.has_pdf ? '<span class="ok">是</span>' : '<span class="err">否（v0.1 暂不支持）</span>'}` +
+        `<br>大小：${(j.size/1024/1024).toFixed(1)} MB`;
+    }
+  } catch (e) {
+    meta.className = 'meta err';
+    meta.textContent = '解析失败：' + e.message;
+    return;
+  }
+
+  meta.innerHTML += '<br><span style="color:var(--muted)">正在转换 PDF …</span>';
+  const fd2 = new FormData(); fd2.append('file', file, file.name);
+  try {
+    const r = await fetch('/api/convert', { method: 'POST', body: fd2 });
+    if (!r.ok) {
+      let msg = 'HTTP ' + r.status;
+      try { const j = await r.json(); msg = j.error || msg; } catch (_) {}
+      throw new Error(msg);
+    }
+    const blob = await r.blob();
+    if (currentURL) URL.revokeObjectURL(currentURL);
+    currentURL = URL.createObjectURL(blob);
+    pdf.src = currentURL;
+    pdf.hidden = false;
+    empty.hidden = true;
+    download.href = currentURL;
+    download.hidden = false;
+  } catch (e) {
+    meta.innerHTML += `<br><span class="err">转换失败：${esc(e.message)}</span>`;
+  }
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+</script>
+</body>
+</html>
