@@ -74,7 +74,7 @@ kaiyue/
 | zip/xml/image | 1–2MB |
 | gofpdf | 1–2MB |
 | 业务代码 | 1–2MB |
-| **合计** | **8–12MB** |
+| **合计** | **5.8MB（Windows 实测，无字体）** |
 | 内置字体（可选） | +2–4MB（子集） |
 
 不使用 cgo、不打包 Qt/Electron/JVM/Python。
