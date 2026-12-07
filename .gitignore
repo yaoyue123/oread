@@ -1,22 +1,20 @@
-# 构建产物
-kaiyue
-kaiyue.exe
-*.exe
-*.dll
-*.dylib
-build/bin/
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/schemas/
+public/pdfjs/
 
-# 真实样本不入库（版权/隐私）
+# 真实文档样本不入库（版权/隐私）
 testdata/real/
-
-# 测试输出
 testdata/*.pdf
 testdata/*.png
 testdata/*.jpg
 testdata/*.jpeg
+testdata/batchout/
 
-# 编辑器
+# 日志与编辑器
+*.log
+.DS_Store
 .idea/
 .vscode/
 *.swp
-.DS_Store

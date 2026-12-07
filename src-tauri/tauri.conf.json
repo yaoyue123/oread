@@ -1,0 +1,74 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "开阅",
+  "version": "0.1.0",
+  "identifier": "app.oread.reader",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "开阅",
+        "width": 1200,
+        "height": 740,
+        "minWidth": 900,
+        "minHeight": 560,
+        "center": true,
+        "decorations": false,
+        "resizable": true,
+        "transparent": false,
+        "dragDropEnabled": true,
+        "visible": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost blob: data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; font-src 'self' data:;"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "shortDescription": "本地优先的 OFD / CAJ / PDF 阅读器",
+    "longDescription": "开阅是一款本地优先的版式文档阅读器，支持 OFD、CAJ、KDH、NH、TEB 与 PDF，提供缩略图、全文搜索、缩放、打印与 PDF 导出。",
+    "fileAssociations": [
+      {
+        "ext": [
+          "ofd"
+        ],
+        "name": "OFD 文档",
+        "description": "OFD 版式文档",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "caj",
+          "kdh",
+          "nh",
+          "teb"
+        ],
+        "name": "CAJ 文档",
+        "description": "CAJ/KDH 学术文档",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "pdf"
+        ],
+        "name": "PDF 文档",
+        "description": "PDF 文档",
+        "role": "Viewer"
+      }
+    ]
+  }
+}

@@ -1,85 +1,45 @@
 # 架构
 
-```
-kaiyue/
-  main.go / app.go     Wails v2 原生窗口 + Go 绑定
-  frontend/dist/       静态界面（含 wailsjs 绑定）
-  cmd/kaiyue/          CLI 入口
-  internal/ofd/        OFD 解析 / 文本 / PDF
-  internal/caj/        CAJ 识别 / 内嵌 PDF 提取
-  internal/font/       系统 CJK 字体发现
-  internal/server/     本地 Web UI（只监听 127.0.0.1）
-  tools/mkfixture/     合成 OFD 样本生成器
-  docs/                格式/路线/测试/风险/样本
+开阅由两个进程边界清晰的部分组成：Tauri/Rust 桌面后端与 React/PDF.js 前端。
+
+```text
+文件系统 ──► Rust document::open ──► 归一化 PDF 字节 ──► IPC ──► PDF.js
+                    │                                                │
+                    └─ OFD: 解析 + printpdf                          ├─ 缩略图
+                    └─ CAJ: 检测 + 提取/解密                          ├─ 文本层/搜索
+                                                                     └─ 大纲
 ```
 
-## 为什么 Go + Wails v2
+## 后端（`src-tauri/`）
 
-- 单二进制、无 JVM/Python/Qt/Electron；CLI 5.8MB，Wails 窗口 12.8MB。
-- `archive/zip`、`encoding/xml`、`image/*` 标准库足够解析 OFD。
-- `gofpdf` 生成 PDF；`AddUTF8Font` 支持中文。
-- 纯 Go、无 cgo；交叉编译简单。
-- Wails v2 用系统 WebView2（Windows）/ WKWebView（macOS）/ WebKitGTK（Linux），比 Electron 小得多，CJK/IME 好。
+- `document.rs`：识别格式，读取文件，生成可渲染 PDF。OFD 走解析 + 转换；CAJ 家族走提取；PDF 原样使用。
+- `ofd/mod.rs`：OFD zip/XML 解析，处理 GBK/GB18030、模板、文本 DeltaX/DeltaY、路径、资源映射和图片解码。
+- `ofd/pdf.rs`：把 OFD 模型写成 PDF。文本保留为真实文本（不是路径），因此 PDF.js 可以搜索与选择。
+- `caj.rs`：CAJ/KDH/NH/TEB 检测；KDH 2.00 解密；内嵌 PDF 截取。
+- `recent.rs`：最近文件 JSON，位于应用配置目录；兼容旧版 PageDock 记录。
+- `lib.rs`：Tauri 命令、运行时状态、PDF 字节传输、打印、启动参数。
 
 ## 数据流
 
-### OFD
+1. 前端通过对话框、拖放、最近记录或启动参数得到文件路径。
+2. `open_document` 在阻塞线程中解析文档，生成 PDF 字节。
+3. PDF 字节保存在 Rust 运行时状态中，不落地额外缓存文件。
+4. 前端通过 `pdf_data` 命令取得 base64，解码为 `Uint8Array` 后交给 PDF.js（`getDocument({ data })`）。
+5. PDF.js 提供页面、文本内容、缩略图渲染和大纲；React 负责阅读器状态与界面。
 
-```
-.ofd (zip)
-  ├─ OFD.xml                     → DocRoot
-  ├─ Doc_0/Document.xml          → 页面列表 / 页面尺寸 / 模板 / 资源
-  ├─ Doc_0/Pages/Page_0/Content.xml → 文本/路径/图片对象
-  ├─ Doc_0/Tpls/Tpl_0/Content.xml   → 模板（发票红头/线条）
-  └─ Doc_0/DocumentRes.xml / PublicRes.xml → 图片/字体资源
-        ↓
-   model.Document{Pages,Objects}
-        ↓
-   PDF writer (gofpdf) / text extractor / Wails UI
-```
+## 安全与隐私
 
-### CAJ
+- 没有网络请求；PDF.js 的 CMaps、字体与 WASM 资源都随应用打包。
+- 不启用 asset 协议，不把任意路径暴露给 WebView。
+- 文档内容只通过已注册的 Tauri 命令按需传输。
+- 读取上限 1 GB；超过上限直接拒绝。
+- 不实现密码破解或 DRM 绕过。
+- 真实文档不会进入仓库或日志。
 
-```
-.caj/.kdh/.nh/.teb
-        ↓
-   detect magic
-        ↓
-   has embedded %PDF ? ── yes → extract → .pdf
-        │
-        no
-        ↓
-   v0.1: ErrUnsupported（明确提示；不假装成功）
-   v0.3+: 解析页面记录、图片、文本，重建 PDF
-```
+## 为什么用 PDF.js
 
-## 线程/安全
+OFD 与 CAJ 最终都归一化为 PDF：
 
-- Wails 窗口只加载本地嵌入资源；不联网、不上传、无遥测。
-- Web UI 只绑定 `127.0.0.1`，随机端口；不监听 `0.0.0.0`。
-- 上传限制 300MB；临时文件用完即删；不记录内容。
-- 解析 zip 时限制单文件/总解压大小，防 zip bomb。
-
-## 字体
-
-- 默认使用系统 CJK 字体：
-  - Windows：`C:\Windows\Fonts\simhei.ttf` / `simkai.ttf` / `simfang.ttf`
-  - macOS：`/System/Library/Fonts/PingFang.ttc`（TTC 暂不支持，后续换 TTF/Noto）
-  - Linux：`/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc`（同上）
-- `--font` 或 `KAIYUE_FONT` 可指定 TTF。
-- 后续内置 Noto Sans SC 子集（OFL），做到“开箱即用 + 小体积”。
-
-## 体积预算
-
-| 部分 | 估算 |
-|---|---|
-| Go runtime + stdlib | 2–3MB |
-| zip/xml/image | 1–2MB |
-| gofpdf | 1–2MB |
-| Wails runtime | 5–7MB |
-| 业务代码 + 前端 | 1–2MB |
-| **Wails 实测** | **12.8MB** |
-| **CLI 实测** | **5.8MB** |
-| 内置字体（可选） | +2–4MB（子集） |
-
-不使用 cgo、不打包 Qt/Electron/JVM/Python。
+- 一个渲染器处理所有格式，缩略图、搜索、文本层、大纲、打印行为一致。
+- PDF.js 是成熟、社区验证过的解析器，避免自绘阅读器在字体、编码和异常文档上的长期维护成本。
+- 导出的 PDF 与阅读时看到的页面来自同一份数据，不会出现“预览和保存不一样”。
