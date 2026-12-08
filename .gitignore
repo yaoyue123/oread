@@ -1,10 +1,10 @@
-node_modules/
-dist/
-src-tauri/target/
-src-tauri/gen/schemas/
-public/pdfjs/
+# Native build output
+engine/target/
+app/Oread/bin/
+app/Oread/obj/
+artifacts/
 
-# 真实文档样本不入库（版权/隐私）
+# Real documents / privacy
 testdata/real/
 testdata/*.pdf
 testdata/*.png
@@ -12,9 +12,11 @@ testdata/*.jpg
 testdata/*.jpeg
 testdata/batchout/
 
-# 日志与编辑器
-*.log
-.DS_Store
-.idea/
+# Editors / OS
+.vs/
 .vscode/
+.idea/
+*.user
 *.swp
+.DS_Store
+*.log

@@ -2,51 +2,42 @@
 
 ## 环境
 
-- Node.js 20+（CI 使用 24）
+- Windows 10 1809+
+- .NET 8 SDK
 - Rust 1.92+
-- Windows：WebView2；MSVC 或 MinGW-w64 链接器
-- macOS：Xcode Command Line Tools
-- Linux：`libwebkit2gtk-4.1-dev`、`libappindicator3-dev`、`librsvg2-dev`、`patchelf`
+- PDFium DLL 已随仓库提供：`engine/vendor/pdfium/bin/pdfium.dll`
 
-## 命令
+## 构建
 
-```bash
-npm install
-npm run tauri dev
-npm run build
-cargo test --manifest-path src-tauri/Cargo.toml
-cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
-npm run tauri build
+```powershell
+cargo build --manifest-path engine/Cargo.toml
+dotnet build app/Oread/Oread.csproj -p:Platform=x64
 ```
 
-只生成本地可执行文件：
+运行：
 
-```bash
-npm run tauri build -- --no-bundle
+```text
+app/Oread/bin/x64/Debug/net8.0-windows10.0.19041.0/Oread.exe
 ```
 
-## 前端资源
+发布：
 
-`public/pdfjs/` 由 `scripts/copy-pdfjs.mjs` 从 `node_modules/pdfjs-dist` 复制，包含：
+```powershell
+./scripts/build.ps1
+```
 
-- `cmaps/`：中日韩 CMap
-- `standard_fonts/`：PDF 标准字体
-- `wasm/`：JPEG 2000 / ICC 解码器
-- `LICENSE`
+脚本会构建 Rust 核心、发布 WinUI 自包含应用，并把 `pdfium.dll` 与许可证复制到 `artifacts/oread`。
 
-`predev` / `prebuild` 会自动执行复制，因此该目录不提交。
+## 测试
 
-## 测试策略
+```powershell
+cargo test --manifest-path engine/Cargo.toml
+```
 
-- Rust 单测覆盖格式解析和转换路径，使用合成样本。
-- 前端类型检查由 `tsc --noEmit` 完成。
-- 提交前至少运行：`npm run build`、`cargo test`。
-- 真实文档回归使用本地 `testdata/real/`，不要提交到仓库。
+Rust 单测覆盖 OFD 解析、PDF 生成、CAJ/KDH 提取。UI 目前以构建 + 手工回归验证为主，后续增加 WinUI 自动化测试。
 
-## 发布清单
+## 调试
 
-1. 更新 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 的版本号。
-2. 运行测试与 Clippy。
-3. `npm run tauri build`。
-4. 在 Windows 10 与 Windows 11 上分别打开 OFD、CAJ、PDF 样本，验证拖放、搜索、打印和导出。
-5. 检查安装包体积与杀毒软件误报。
+- Rust 引擎错误通过 `oread_last_error` 返回；C# `Engine` 会抛出可读消息。
+- PDFium 加载失败时，确认 `pdfium.dll` 与 `Oread.exe` 在同一目录，或设置 `OREAD_PDFIUM` 指向 DLL。
+- 临时 PDF 位于 `%TEMP%\oread\documents`。

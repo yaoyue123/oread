@@ -1,157 +1,133 @@
 # 开阅 oread
 
-**本地优先的 OFD / CAJ / PDF 阅读器。** 文件不离开你的电脑，解析、转换、搜索和打印都在本机完成。
+**Windows 原生的 OFD / CAJ / PDF 文档工作台。** 阅读、标注、页面编辑与转换，全部在本机完成。
 
-开阅使用 Rust + Tauri 2 + React + PDF.js 构建，面向 Windows 10/11 的 Fluent 风格桌面体验。
+开阅使用 **WinUI 3 + Rust + PDFium** 构建，不使用 WebView，不登录，不上传文件。
 
-![开阅首页](docs/screenshot-start.png)
+![开阅首页](docs/screenshot-home.png)
 
 ![开阅阅读器](docs/screenshot-reader.png)
 
-![深色模式](docs/screenshot-dark.png)
+## 和 WPS / Adobe Acrobat 的区别
 
-## 为什么
+| 维度 | WPS PDF | Adobe Acrobat | 开阅 oread |
+| --- | --- | --- | --- |
+| 授权 | 订阅/会员 | 订阅 | MIT 开源 |
+| 数据 | 账号/云端能力 | 账号/云/AI | 完全本地，无账号，无遥测 |
+| 格式 | PDF/OFD/Office | PDF 为主 | **OFD、CAJ/KDH 一等公民** |
+| 自动化 | 有限 | 有限 | 可脚本化、批量转换、开放核心 |
+| 扩展 | 封闭 | 封闭 | 开源，可二次开发 |
+| 编辑 | 内容编辑/转换 | 全量 PDF 编辑 | 标注、页面、表单；不做虚假的“全量文本重排” |
 
-- **OFD** 是国标版式文档（GB/T 33190-2016），电子发票、政务文件、档案大量使用。好用的 OFD 阅读器往往收费或要求联网上传。
-- **CAJ / KDH** 是知网格式，学生和研究者经常遇到；跨平台、无 Java 环境的阅读工具很少。
-- **PDF** 是最常见的交换格式，但仍然需要一个安静、快速、支持全文搜索和打印的本地阅读器。
+我们不做 Word/Excel/PPT 转换、云端 AI、CAJ 原生编辑或 Acrobat 级任意文本重排。
+我们把 **中文版式文档（OFD/CAJ）的本地阅读、标注、页面操作和转换**做好。
 
-开阅把这三类文档放进同一个阅读空间：打开、翻页、缩放、搜索、打印、另存为 PDF。
+## 当前进度
 
-## 功能
+**M1：Windows 原生阅读器骨架 + PDFium 渲染（已完成）**
 
-- 打开 `.ofd`、`.caj`、`.kdh`、`.nh`、`.teb`、`.pdf`。
-- 连续滚动阅读、页面缩略图、大纲、文档信息。
-- 缩放（20%–500%）、适合宽度、适合页面、100%、旋转。
-- 全文搜索，显示结果页码与上下文，并高亮当前页。
-- 文本选择与复制（PDF.js 文本层）。
-- 保存为 PDF；调用系统默认 PDF 程序打印。
-- 最近打开记录，支持文件夹定位。
-- 浅色 / 深色 / 跟随系统主题，支持 `prefers-reduced-motion`（`Ctrl+Shift+D` 快速切换）。
-- 键盘快捷键、拖放打开、启动参数打开。
-- 所有处理本地完成，不上传、不联网。
+- WinUI 3 原生窗口：原生标题栏、Mica、Win10/11 Fluent 控件。
+- 首页工作区：最近文件、快速开始、转换入口；不是网页营销页。
+- 多文档标签：打开、切换、关闭、拖放打开、启动参数打开。
+- OFD/CAJ/KDH/NH/TEB/PDF 打开；OFD/CAJ 归一化为 PDF 后用 PDFium 渲。
+- 连续页面查看、缩略图、页码跳转、缩放、适合宽度/页面、旋转。
+- 全文查找（逐页扫描并跳转）。
+- 保存 PDF、调用系统默认 PDF 程序打印。
+- OFD → PDF、CAJ/KDH → PDF 导出。
+- 浅色/深色切换、最近文件记录、原生文件对话框。
 
-## 格式支持
+**M2：编辑器**
 
-| 格式 | 阅读 | 说明 |
-| --- | --- | --- |
-| OFD | ✅ | 解析 zip/XML、模板、文本、矢量路径、JPEG/PNG/GIF/JBIG2、GBK/GB18030；转换为矢量 PDF 供阅读与导出。 |
-| PDF | ✅ | 由 PDF.js 渲染；支持文本层、缩略图、大纲、搜索。 |
-| CAJ / KDH / NH / TEB | 部分 | 内嵌 PDF 可无损提取；KDH 2.00 按格式规则解密；纯 CAJ 变体暂不支持。 |
+- 高亮/下划线/删除线/便签/文本框/墨迹/图章/签名。
+- 页面插入/删除/旋转/移动/提取/拆分/合并/裁剪。
+- 表单填写、水印、页眉页脚、页码。
+- 撤销/重做、保存修改。
 
-已知限制：
+**M3：转换器与交付**
 
-- OFD 的复杂裁剪、渐变、字符变形与部分 CTM 尚未完全还原。
-- OFD 圆弧路径会以端点近似；发票、公文中的常见直线、矩形、文本和图片不受影响。
-- 不内置 OCR；扫描件没有文本层时无法搜索。
-- 加密 PDF 会由 PDF.js 拒绝；开阅不会尝试绕过密码。
-- 不提供 DRM/付费墙绕过。
+- 批量转换队列、输出预设、失败重试。
+- PDF → PNG/JPEG/文本。
+- 安装包、文件关联、无障碍与回归测试。
+
+## 架构
+
+```text
+WinUI 3 (C#)                     Rust oread-core (cdylib)
+  ├─ 首页 / 多文档标签             ├─ OFD 解析 + printpdf
+  ├─ Ribbon / 侧栏 / 检查器        ├─ CAJ/KDH 检测、解密、PDF 提取
+  ├─ 页面虚拟化画布                ├─ PDFium 封装
+  └─ 原生文件对话框 / 打印          ├─ 页面渲染 / 文本 / 缩略图
+        │                          └─ C ABI
+        └──────── P/Invoke ────────┘
+```
+
+- **没有 WebView**。桌面控件全部由 WinUI 绘制。
+- **PDFium** 负责页面渲染、文本与后续的批注/页面编辑；OFD/CAJ 先归一化为 PDF。
+- Rust 核心通过 `oread_core.dll` 暴露很小的 C ABI，C# 用 `LibraryImport` 调用。
+- PDF 临时工作副本位于 `%TEMP%\oread\documents`，应用退出后可清理。
 
 ## 构建
 
 ### 依赖
 
-- Node.js 20+ 与 npm
+- Windows 10 1809+ / Windows 11
+- .NET 8 SDK
 - Rust 1.92+
-- Windows：WebView2（Windows 10/11 自带）、Tauri 所需链接器
-  - 推荐安装 Visual Studio Build Tools 的「使用 C++ 的桌面开发」
-  - 也可使用 `x86_64-pc-windows-gnu` + MinGW-w64
-- macOS：Xcode Command Line Tools
-- Linux：WebKitGTK 4.1 及 Tauri 系统依赖
+- Windows App SDK（NuGet 自动还原）
+- 本仓库已包含 `pdfium.dll`（BSD-3-Clause）
 
-### 开发
+### 开发构建
 
-```bash
-npm install
-npm run tauri dev
+```powershell
+# Rust 核心
+cargo build --manifest-path engine/Cargo.toml
+
+# WinUI 应用
+dotnet build app/Oread/Oread.csproj -p:Platform=x64
+
+# 运行
+app/Oread/bin/x64/Debug/net8.0-windows10.0.19041.0/Oread.exe
 ```
 
-> Windows 使用 GNU 工具链构建时，请使用较新的 MinGW-w64（GCC 13+），否则 Rust 1.92+ 的运行时可能缺少符号。MSVC 工具链没有这个限制。
+### 发布构建
 
-### 打包
-
-```bash
-npm run tauri build
+```powershell
+./scripts/build.ps1
+# 产物：artifacts/oread/Oread.exe
 ```
-
-只构建可执行文件、不生成安装包：
-
-```bash
-npm run tauri build -- --no-bundle
-```
-
-产物位于 `src-tauri/target/release/`。
 
 ### 测试
 
-```bash
-npm run build
-cargo test --manifest-path src-tauri/Cargo.toml
-cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+```powershell
+cargo test --manifest-path engine/Cargo.toml
+dotnet build app/Oread/Oread.csproj -p:Platform=x64
 ```
 
-Rust 单元测试覆盖 CAJ/KDH 提取、OFD 解析与 PDF 生成。`testdata/sample.ofd` 与 `testdata/sample.caj` 为合成样本，可随仓库分发；真实文档样本因为版权原因不入库。
-
-## 使用
-
-1. 启动开阅，点击「打开文档」或把文件拖进窗口。
-2. 使用左侧缩略图、大纲或顶部页码导航。
-3. `Ctrl+F` 搜索全文；`Ctrl+S` 保存 PDF；`Ctrl+P` 打印。
-
-完整快捷键可以在应用内「更多 → 键盘快捷键」查看。
-
-## 项目结构
+## 目录
 
 ```text
-src/                     React + TypeScript 界面
-  components/            标题栏、命令栏、阅读器、侧栏、查找、弹层
-  lib/                   Tauri 调用、PDF.js 封装、主题与格式化
-src-tauri/               Rust 桌面后端
-  src/ofd/               OFD 解析与 PDF 转换
-  src/caj.rs             CAJ/KDH 检测与 PDF 提取
-  src/document.rs        文档打开流程
-  src/recent.rs          最近文件
-  src/lib.rs             Tauri 命令、状态与打印
-public/pdfjs/            构建时从 npm 复制的 PDF.js 运行时资源
-testdata/                合成测试样本
-docs/                    架构、格式、开发与设计文档
+app/Oread/                 WinUI 3 桌面应用
+  Views/                   首页、文档工作区
+  Interop/                 Rust C ABI
+  Models/                  文档/最近文件
+engine/                    Rust oread-core（OFD/CAJ/PDFium）
+  src/caj.rs               CAJ/KDH 检测与解密
+  src/ofd/                 OFD 解析与 PDF 转换
+  src/pdfium_engine.rs     PDFium 渲染/文本
+  src/lib.rs               C ABI
+  vendor/pdfium/           PDFium 运行时与许可证
+testdata/                  合成 OFD/CAJ 样本
+docs/                      架构、格式、开发、设计
 ```
 
-## 快捷键
+## 已知限制（M1）
 
-| 操作 | 快捷键 |
-| --- | --- |
-| 打开 / 保存 / 打印 | `Ctrl O` / `Ctrl S` / `Ctrl P` |
-| 查找 | `Ctrl F` |
-| 放大 / 缩小 / 100% | `Ctrl +` / `Ctrl -` / `Ctrl 1` |
-| 适合页面 / 适合宽度 | `Ctrl 0` / `Ctrl 2` |
-| 上一页 / 下一页 | `Alt ←` / `Alt →` |
-| 首页 / 末页 | `Home` / `End` |
-| 旋转 | `R` |
-| 切换深色 / 浅色 | `Ctrl Shift D` |
-| 全屏 | `F11` |
-| 关闭当前文档 | `Ctrl W` |
-
-## 设计
-
-界面使用 Fluent 2 语汇：Segoe UI Variable 字体、8px 圆角、分层表面、克制的阴影、清晰的键盘焦点。阅读区域保持中性色，让文档本身成为视觉中心。详细设计说明见 [docs/design.md](docs/design.md)。
-
-## 路线图
-
-- OFD 更完整的路径/CTM/裁剪支持。
-- PDF 加密文档的密码输入。
-- 打印对话框与页面范围选择。
-- 更细的最近文件管理（固定、分组）。
-- 本地 OCR（可选插件）。
-
-## 贡献
-
-提交前请运行 `npm run build` 与 `cargo test`。请勿提交真实发票、论文或其他受版权/隐私保护的文档。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 标注、页面编辑、表单、批量队列尚未接入（M2/M3）。
+- OFD/CAJ 的编辑作用于归一化 PDF 工作副本；原生 OFD 标注写回在后续版本。
+- 纯 CAJ 私有编码（无内嵌 PDF）会明确报错。
+- 加密 PDF 暂未提供密码输入框。
+- 复杂 OFD CTM/裁剪/渐变仍有版式误差。
 
 ## 许可证
 
-MIT。第三方组件与许可证见 [THIRD_PARTY.md](THIRD_PARTY.md)。
-
-## 免责声明
-
-开阅只做格式解析与转换，不提供受版权保护的内容，不绕过 DRM、密码或付费墙。请只转换你有权访问的文档。
+MIT。PDFium（BSD-3-Clause）、WinUI/Windows App SDK、.NET 等第三方许可见 [THIRD_PARTY.md](THIRD_PARTY.md)。

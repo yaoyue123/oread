@@ -1,0 +1,141 @@
+<UserControl x:Class="Oread.Views.HomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <NavigationView x:Name="Nav"
+                  PaneDisplayMode="Left"
+                  OpenPaneLength="220"
+                  CompactModeThresholdWidth="900"
+                  ExpandedModeThresholdWidth="1200"
+                  IsPaneToggleButtonVisible="False"
+                  IsSettingsVisible="False"
+                  IsBackButtonVisible="Collapsed">
+    <NavigationView.MenuItems>
+      <NavigationViewItem x:Name="RecentItem" Content="最近打开" Tag="recent">
+        <NavigationViewItem.Icon><FontIcon Glyph="&#xE81C;" /></NavigationViewItem.Icon>
+      </NavigationViewItem>
+      <NavigationViewItem Content="收藏" Tag="favorites">
+        <NavigationViewItem.Icon><FontIcon Glyph="&#xE734;" /></NavigationViewItem.Icon>
+      </NavigationViewItem>
+      <NavigationViewItem Content="转换队列" Tag="queue">
+        <NavigationViewItem.Icon><FontIcon Glyph="&#xE8F1;" /></NavigationViewItem.Icon>
+      </NavigationViewItem>
+      <NavigationViewItem Content="示例" Tag="samples">
+        <NavigationViewItem.Icon><FontIcon Glyph="&#xE8A5;" /></NavigationViewItem.Icon>
+      </NavigationViewItem>
+    </NavigationView.MenuItems>
+    <ScrollViewer>
+      <Grid Padding="28,22,28,28">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,20">
+          <StackPanel>
+            <TextBlock Text="最近打开" FontSize="24" FontWeight="SemiBold" />
+            <TextBlock Text="继续上次的阅读，或从 OFD、CAJ、PDF 开始。"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,4,0,0" />
+          </StackPanel>
+          <Button x:Name="OpenButton" HorizontalAlignment="Right" VerticalAlignment="Center"
+                  Style="{StaticResource AccentButtonStyle}" Click="OpenButton_Click">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <FontIcon Glyph="&#xE8E5;" FontSize="15" />
+              <TextBlock Text="打开文件" />
+            </StackPanel>
+          </Button>
+        </Grid>
+
+        <Border Grid.Row="1" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                CornerRadius="8" Padding="18" Margin="0,0,0,16">
+          <StackPanel x:Name="RecentHost" Spacing="2" />
+        </Border>
+
+        <Grid Grid.Row="2" ColumnSpacing="16">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="2*" />
+            <ColumnDefinition Width="1*" />
+          </Grid.ColumnDefinitions>
+
+          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                  CornerRadius="8" Padding="18" Margin="0,0,16,0">
+            <StackPanel>
+              <TextBlock Text="快速开始" FontSize="16" FontWeight="SemiBold" />
+              <Grid Margin="0,14,0,0" ColumnSpacing="10" RowSpacing="10">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Button Grid.Row="0" Grid.Column="0" HorizontalAlignment="Stretch" MinHeight="54"
+                        Click="OpenButton_Click">
+                  <StackPanel Orientation="Horizontal" Spacing="9">
+                    <FontIcon Glyph="&#xE8E5;" />
+                    <StackPanel>
+                      <TextBlock Text="打开文档" />
+                      <TextBlock Text="OFD / CAJ / PDF" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Button>
+                <Button Grid.Row="0" Grid.Column="1" HorizontalAlignment="Stretch" MinHeight="54" IsEnabled="False">
+                  <StackPanel Orientation="Horizontal" Spacing="9">
+                    <FontIcon Glyph="&#xE8A5;" />
+                    <StackPanel>
+                      <TextBlock Text="合并 PDF" />
+                      <TextBlock Text="M2 接入" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Button>
+                <Button Grid.Row="1" Grid.Column="0" HorizontalAlignment="Stretch" MinHeight="54" Click="ConvertOfd_Click">
+                  <StackPanel Orientation="Horizontal" Spacing="9">
+                    <FontIcon Glyph="&#xE8B5;" />
+                    <StackPanel>
+                      <TextBlock Text="OFD → PDF" />
+                      <TextBlock Text="导出为 PDF" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Button>
+                <Button Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" MinHeight="54" Click="ConvertCaj_Click">
+                  <StackPanel Orientation="Horizontal" Spacing="9">
+                    <FontIcon Glyph="&#xE8B5;" />
+                    <StackPanel>
+                      <TextBlock Text="CAJ → PDF" />
+                      <TextBlock Text="导出为 PDF" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Button>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <Border Grid.Column="1" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                  CornerRadius="8" Padding="18">
+            <StackPanel>
+              <TextBlock Text="转换队列" FontSize="16" FontWeight="SemiBold" />
+              <TextBlock Text="暂无任务" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,14,0,0" />
+              <TextBlock Text="批量转换将在转换器中排队执行，失败任务可单独重试。"
+                         TextWrapping="Wrap" FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Margin="0,4,0,0" />
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <Border Grid.Row="3" Margin="0,18,0,0" Padding="16" CornerRadius="8"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Background="Transparent">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <FontIcon Glyph="&#xE7BA;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+            <TextBlock Text="本地优先：解析、渲染与转换均在本机完成。"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+      </Grid>
+    </ScrollViewer>
+  </NavigationView>
+</UserControl>

@@ -6,60 +6,41 @@ on:
   pull_request:
 
 jobs:
-  frontend:
-    name: Frontend
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-
   rust:
-    name: Rust tests
+    name: Rust core
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
-      - run: npm ci
-      - run: npm run build
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+          workspaces: engine
+      - run: cargo fmt --manifest-path engine/Cargo.toml -- --check
+      - run: cargo clippy --manifest-path engine/Cargo.toml -- -D warnings
+      - run: cargo test --manifest-path engine/Cargo.toml
 
-  package:
-    name: Windows package
+  desktop:
+    name: WinUI desktop
     runs-on: windows-latest
-    needs: [frontend, rust]
+    needs: rust
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-dotnet@v4
         with:
-          node-version: 24
-          cache: npm
+          dotnet-version: 8.0.x
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
-      - run: npm ci
-      - run: npm run tauri build -- --no-bundle
+          workspaces: engine
+      - run: cargo build --manifest-path engine/Cargo.toml --release
+      - run: dotnet build app/Oread/Oread.csproj -c Release -p:Platform=x64
+      - run: dotnet publish app/Oread/Oread.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -o artifacts/oread
+      - run: Copy-Item app/Oread/bin/x64/Release/net8.0-windows10.0.19041.0/win-x64/* artifacts/oread -Recurse -Force
+      - run: Copy-Item engine/target/release/oread_core.dll artifacts/oread -Force; Copy-Item engine/vendor/pdfium/bin/pdfium.dll artifacts/oread -Force
       - uses: actions/upload-artifact@v4
         with:
           name: oread-windows
-          path: |
-            src-tauri/target/release/oread.exe
-            src-tauri/target/release/WebView2Loader.dll
+          path: artifacts/oread/**
           if-no-files-found: error
