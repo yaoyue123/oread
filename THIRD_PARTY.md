@@ -2,7 +2,7 @@
 
 | 组件 | 用途 | 许可证 |
 | --- | --- | --- |
-| [PDFium](https://pdfium.googlesource.com/pdfium/) | PDF 渲染、文本、后续批注/页面编辑 | BSD-3-Clause |
+| [PDFium](https://pdfium.googlesource.com/pdfium/) | PDF 渲染、文本、页面编辑 | BSD-3-Clause |
 | [pdfium-render](https://crates.io/crates/pdfium-render) | Rust PDFium 绑定 | MIT / Apache-2.0 |
 | [WinUI 3 / Windows App SDK](https://learn.microsoft.com/windows/apps/winui/) | Windows 原生 UI | MIT |
 | [.NET 8](https://dotnet.microsoft.com/) | C# 运行时/SDK | MIT |

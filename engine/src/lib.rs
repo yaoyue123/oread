@@ -187,22 +187,31 @@ pub unsafe extern "C" fn oread_free_image(data: *mut u8, length: usize) {
     }
 }
 
-fn save_edited_pdf(document: &mut lopdf::Document) -> Result<PathBuf, String> {
-    let dir = std::env::temp_dir().join("oread").join("documents");
-    std::fs::create_dir_all(&dir).map_err(|error| format!("创建临时目录失败：{error}"))?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|value| value.as_nanos())
-        .unwrap_or_default();
-    let path = dir.join(format!("edit-{stamp}-{}.pdf", std::process::id()));
-    document
-        .save(&path)
-        .map_err(|error| format!("写入编辑后的 PDF 失败：{error}"))?;
-    Ok(path)
+#[derive(Serialize)]
+struct EditedPdf {
+    pdf_path: String,
+    pages: usize,
+    page_sizes: Vec<(f32, f32)>,
 }
 
-fn annotation_rect(x1: f64, y1: f64, x2: f64, y2: f64) -> (f64, f64, f64, f64) {
-    (x1.min(x2), y1.min(y2), x1.max(x2), y1.max(y2))
+fn finish_edit(bytes: &[u8]) -> Result<EditedPdf, String> {
+    let path = write_pdf_cache(bytes)?;
+    let sizes = pdfium_engine::page_sizes(&path).unwrap_or_default();
+    Ok(EditedPdf {
+        pdf_path: path.to_string_lossy().into_owned(),
+        pages: sizes.len(),
+        page_sizes: sizes,
+    })
+}
+
+fn edit_result(result: Result<EditedPdf, String>) -> *mut std::os::raw::c_char {
+    match result {
+        Ok(edited) => to_c_string(serde_json::to_string(&edited).unwrap_or_else(|_| "{}".into())),
+        Err(error) => {
+            set_error(error.clone());
+            to_c_string(json!({ "error": error }).to_string())
+        }
+    }
 }
 
 /// # Safety
@@ -215,87 +224,42 @@ pub unsafe extern "C" fn oread_add_highlight(
     y1: f64,
     x2: f64,
     y2: f64,
-    red: u8,
-    green: u8,
-    blue: u8,
 ) -> *mut std::os::raw::c_char {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-        || -> Result<String, String> {
+        || -> Result<EditedPdf, String> {
             let path = read_c_path(pdf_path)?;
-            let mut document =
-                lopdf::Document::load(&path).map_err(|error| format!("打开 PDF 失败：{error}"))?;
-            let pages = document.get_pages();
-            let page_id = *pages
-                .get(&(page_index + 1))
-                .ok_or_else(|| format!("找不到第 {} 页", page_index + 1))?;
-            let (left, bottom, right, top) = annotation_rect(x1, y1, x2, y2);
-            let mut annotation = lopdf::Dictionary::new();
-            annotation.set("Type", "Annot");
-            annotation.set("Subtype", "Highlight");
-            annotation.set(
-                "Rect",
-                lopdf::Object::Array(vec![
-                    lopdf::Object::Real(left as f32),
-                    lopdf::Object::Real(bottom as f32),
-                    lopdf::Object::Real(right as f32),
-                    lopdf::Object::Real(top as f32),
-                ]),
-            );
-            annotation.set(
-                "QuadPoints",
-                lopdf::Object::Array(vec![
-                    lopdf::Object::Real(left as f32),
-                    lopdf::Object::Real(top as f32),
-                    lopdf::Object::Real(right as f32),
-                    lopdf::Object::Real(top as f32),
-                    lopdf::Object::Real(left as f32),
-                    lopdf::Object::Real(bottom as f32),
-                    lopdf::Object::Real(right as f32),
-                    lopdf::Object::Real(bottom as f32),
-                ]),
-            );
-            annotation.set(
-                "C",
-                lopdf::Object::Array(vec![
-                    lopdf::Object::Real(red as f32 / 255.0),
-                    lopdf::Object::Real(green as f32 / 255.0),
-                    lopdf::Object::Real(blue as f32 / 255.0),
-                ]),
-            );
-            annotation.set("CA", lopdf::Object::Real(0.35));
-            annotation.set("F", lopdf::Object::Integer(4));
-            annotation.set("Contents", lopdf::Object::string_literal("开阅高亮"));
-            let annotation_id = document.add_object(lopdf::Object::Dictionary(annotation));
-            let page = document
-                .get_object_mut(page_id)
-                .map_err(|error| error.to_string())?
-                .as_dict_mut()
-                .map_err(|error| error.to_string())?;
-            match page.get_mut(b"Annots") {
-                Ok(lopdf::Object::Array(items)) => {
-                    items.push(lopdf::Object::Reference(annotation_id))
-                }
-                _ => {
-                    page.set(
-                        "Annots",
-                        lopdf::Object::Array(vec![lopdf::Object::Reference(annotation_id)]),
-                    );
-                }
-            }
-            let output = save_edited_pdf(&mut document)?;
-            Ok(json!({ "pdf_path": output.to_string_lossy() }).to_string())
+            let bytes = pdfium_engine::add_highlight(&path, page_index, x1, y1, x2, y2)?;
+            finish_edit(&bytes)
         },
     ));
-
     match result {
-        Ok(Ok(json)) => to_c_string(json),
-        Ok(Err(error)) => {
-            set_error(error.clone());
-            to_c_string(json!({ "error": error }).to_string())
-        }
+        Ok(value) => edit_result(value),
         Err(_) => {
             set_error("添加高亮时发生内部错误");
             to_c_string(json!({ "error": "添加高亮时发生内部错误" }).to_string())
+        }
+    }
+}
+
+/// # Safety
+/// `pdf_path` must be a valid NUL-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn oread_delete_page(
+    pdf_path: *const std::os::raw::c_char,
+    page_index: u32,
+) -> *mut std::os::raw::c_char {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+        || -> Result<EditedPdf, String> {
+            let path = read_c_path(pdf_path)?;
+            let bytes = pdfium_engine::delete_page(&path, page_index)?;
+            finish_edit(&bytes)
+        },
+    ));
+    match result {
+        Ok(value) => edit_result(value),
+        Err(_) => {
+            set_error("删除页面时发生内部错误");
+            to_c_string(json!({ "error": "删除页面时发生内部错误" }).to_string())
         }
     }
 }
@@ -309,32 +273,14 @@ pub unsafe extern "C" fn oread_rotate_page(
     degrees: i32,
 ) -> *mut std::os::raw::c_char {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-        || -> Result<String, String> {
+        || -> Result<EditedPdf, String> {
             let path = read_c_path(pdf_path)?;
-            let mut document =
-                lopdf::Document::load(&path).map_err(|error| format!("打开 PDF 失败：{error}"))?;
-            let pages = document.get_pages();
-            let page_id = *pages
-                .get(&(page_index + 1))
-                .ok_or_else(|| format!("找不到第 {} 页", page_index + 1))?;
-            let normalized = degrees.rem_euclid(360);
-            let page = document
-                .get_object_mut(page_id)
-                .map_err(|error| error.to_string())?
-                .as_dict_mut()
-                .map_err(|error| error.to_string())?;
-            page.set("Rotate", lopdf::Object::Integer(normalized as i64));
-            let output = save_edited_pdf(&mut document)?;
-            Ok(json!({ "pdf_path": output.to_string_lossy() }).to_string())
+            let bytes = pdfium_engine::rotate_page(&path, page_index, degrees)?;
+            finish_edit(&bytes)
         },
     ));
-
     match result {
-        Ok(Ok(json)) => to_c_string(json),
-        Ok(Err(error)) => {
-            set_error(error.clone());
-            to_c_string(json!({ "error": error }).to_string())
-        }
+        Ok(value) => edit_result(value),
         Err(_) => {
             set_error("旋转页面时发生内部错误");
             to_c_string(json!({ "error": "旋转页面时发生内部错误" }).to_string())

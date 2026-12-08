@@ -20,6 +20,10 @@ public sealed partial class DocumentView : UserControl
     private Windows.Foundation.Point _dragStart;
     private Microsoft.UI.Xaml.Shapes.Rectangle? _draft;
     private int _pageIndex;
+    private int _pageCount;
+    private List<(double Width, double Height)> _pageSizes;
+    private readonly Stack<EditSnapshot> _undo = new();
+    private readonly Stack<EditSnapshot> _redo = new();
     private int _rotation;
     private double _zoom = 1;
     private FitMode _fitMode = FitMode.Width;
@@ -31,6 +35,17 @@ public sealed partial class DocumentView : UserControl
 
     private enum FitMode { Width, Page, Custom }
 
+    private sealed record EditSnapshot(
+        string PdfPath,
+        int PageCount,
+        List<(double Width, double Height)> PageSizes,
+        int PageIndex,
+        int Rotation);
+
+    private (double Width, double Height) PageSize(int index) =>
+        index >= 0 && index < _pageSizes.Count ? _pageSizes[index] : (595.28, 841.89);
+
+
     public event EventHandler? OpenRequested;
     public event EventHandler? CloseRequested;
 
@@ -39,6 +54,14 @@ public sealed partial class DocumentView : UserControl
         _info = info;
         _window = window;
         _pdfPath = info.PdfPath;
+        _pageCount = Math.Max(1, info.Pages);
+        _pageSizes = info.PageSizes
+            .Select(pair => pair.Length >= 2
+                ? ((double)pair[0], (double)pair[1])
+                : (595.28, 841.89))
+            .Take(_pageCount)
+            .ToList();
+        while (_pageSizes.Count < _pageCount) _pageSizes.Add((595.28, 841.89));
         InitializeComponent();
         TitleText.Text = info.DisplayTitle;
         MetaText.Text = $"{info.Name}\n{info.Note}";
@@ -59,6 +82,12 @@ public sealed partial class DocumentView : UserControl
         var rotate = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.R };
         rotate.Invoked += (_, args) => { args.Handled = true; Rotate_Click(this, new RoutedEventArgs()); };
         KeyboardAccelerators.Add(rotate);
+        var undo = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Z, Modifiers = Windows.System.VirtualKeyModifiers.Control };
+        undo.Invoked += (_, args) => { args.Handled = true; Undo_Click(this, new RoutedEventArgs()); };
+        KeyboardAccelerators.Add(undo);
+        var redo = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Y, Modifiers = Windows.System.VirtualKeyModifiers.Control };
+        redo.Invoked += (_, args) => { args.Handled = true; Redo_Click(this, new RoutedEventArgs()); };
+        KeyboardAccelerators.Add(redo);
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -81,8 +110,9 @@ public sealed partial class DocumentView : UserControl
             var viewportWidth = Math.Max(320, CanvasArea.ActualWidth - 56);
             var viewportHeight = Math.Max(320, CanvasArea.ActualHeight - 56);
             var rotated = _rotation % 180 != 0;
-            var pageWidth = rotated ? _info.PageHeight : _info.PageWidth;
-            var pageHeight = rotated ? _info.PageWidth : _info.PageHeight;
+            var (baseWidth, baseHeight) = PageSize(_pageIndex);
+            var pageWidth = rotated ? baseHeight : baseWidth;
+            var pageHeight = rotated ? baseWidth : baseHeight;
             double displayWidth = _fitMode switch
             {
                 FitMode.Width => viewportWidth,
@@ -143,6 +173,7 @@ public sealed partial class DocumentView : UserControl
     private async void PageList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (PageList.SelectedIndex < 0 || PageList.SelectedIndex == _pageIndex) return;
+        CancelTool_Click(this, new RoutedEventArgs());
         _pageIndex = PageList.SelectedIndex;
         UpdatePageStatus();
         await RenderCurrentAsync();
@@ -155,14 +186,14 @@ public sealed partial class DocumentView : UserControl
 
     private void UpdatePageStatus()
     {
-        StatusPage.Text = $"第 {_pageIndex + 1} / {Math.Max(1, _info.Pages)} 页";
+        StatusPage.Text = $"第 {_pageIndex + 1} / {Math.Max(1, _pageCount)} 页";
         if (PageList.SelectedIndex != _pageIndex) PageList.SelectedIndex = _pageIndex;
     }
 
     private void BuildPageList()
     {
         PageList.Items.Clear();
-        for (var index = 0; index < Math.Max(1, _info.Pages); index++)
+        for (var index = 0; index < Math.Max(1, _pageCount); index++)
         {
             var thumb = new Image
             {
@@ -197,8 +228,7 @@ public sealed partial class DocumentView : UserControl
     {
         try
         {
-            var pageWidth = _info.PageWidth;
-            var pageHeight = _info.PageHeight;
+            var (pageWidth, pageHeight) = PageSize(index);
             var pixelWidth = 128;
             var pixelHeight = Math.Max(1, (int)(pixelWidth * pageHeight / pageWidth));
             var page = await Task.Run(() => Engine.Render(_pdfPath, index, pixelWidth, pixelHeight, 0));
@@ -253,6 +283,7 @@ public sealed partial class DocumentView : UserControl
 
     private async void Rotate_Click(object sender, RoutedEventArgs e)
     {
+        CancelTool_Click(this, new RoutedEventArgs());
         _rotation = (_rotation + 90) % 360;
         await RenderCurrentAsync();
     }
@@ -301,14 +332,34 @@ public sealed partial class DocumentView : UserControl
         var selected = sender.SelectedItem?.Text ?? "首页";
         PanelHome.Visibility = selected == "首页" ? Visibility.Visible : Visibility.Collapsed;
         PanelRead.Visibility = selected == "阅读" ? Visibility.Visible : Visibility.Collapsed;
+        PanelAnnotate.Visibility = selected == "注释" ? Visibility.Visible : Visibility.Collapsed;
+        PanelPage.Visibility = selected == "页面" ? Visibility.Visible : Visibility.Collapsed;
         PanelView.Visibility = selected == "视图" ? Visibility.Visible : Visibility.Collapsed;
-        RibbonPlaceholder.Visibility = selected is "首页" or "阅读" or "视图" ? Visibility.Collapsed : Visibility.Visible;
+        RibbonPlaceholder.Visibility = selected is "转换" or "保护" ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Open_Click(object sender, RoutedEventArgs e) => OpenRequested?.Invoke(this, EventArgs.Empty);
 
-    private void Close_Click(object sender, RoutedEventArgs e)
+    public bool HasUnsavedEdits => DirtyText.Visibility == Visibility.Visible;
+
+    public async Task<bool> ConfirmCloseAsync()
     {
+        if (!HasUnsavedEdits) return true;
+        var dialog = new ContentDialog
+        {
+            Title = "未保存的编辑",
+            Content = "关闭标签页会丢弃本次会话中的高亮、页面删除或旋转。请先用“保存副本”导出 PDF。",
+            PrimaryButtonText = "仍然关闭",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    private async void Close_Click(object sender, RoutedEventArgs e)
+    {
+        if (!await ConfirmCloseAsync()) return;
         _closing = true;
         CloseRequested?.Invoke(this, EventArgs.Empty);
     }
@@ -327,6 +378,8 @@ public sealed partial class DocumentView : UserControl
             var target = await picker.PickSaveFileAsync();
             if (target is null) return;
             File.Copy(_pdfPath, target.Path, true);
+            DirtyText.Visibility = Visibility.Collapsed;
+            StatusMode.Text = "已另存为 PDF";
         }
         catch (Exception error)
         {
@@ -368,7 +421,7 @@ public sealed partial class DocumentView : UserControl
         if (query.Length == 0) return;
         try
         {
-            for (var index = 0; index < _info.Pages; index++)
+            for (var index = 0; index < _pageCount; index++)
             {
                 var text = await Task.Run(() => Engine.PageText(_pdfPath, index));
                 if (!text.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
@@ -393,19 +446,17 @@ public sealed partial class DocumentView : UserControl
             _ = ShowErrorAsync("请先恢复页面方向", "高亮坐标要求页面未旋转；请关闭旋转后重试。");
             return;
         }
+        CancelTool_Click(this, new RoutedEventArgs());
         _annotationTool = true;
-        AnnotationOverlay.Visibility = Visibility.Visible;
-        AnnotationOverlay.IsHitTestVisible = true;
+        CanvasScroll.IsHitTestVisible = false;
         StatusMode.Text = "高亮：在页面上拖拽区域";
     }
 
     private void CancelTool_Click(object sender, RoutedEventArgs e)
     {
         _annotationTool = false;
-        AnnotationOverlay.IsHitTestVisible = false;
-        AnnotationOverlay.Visibility = Visibility.Collapsed;
-        _draft = null;
-        AnnotationOverlay.Children.Clear();
+        CanvasScroll.IsHitTestVisible = true;
+        RemoveDraft();
         StatusMode.Text = _fitMode switch
         {
             FitMode.Width => "适合宽度",
@@ -414,11 +465,158 @@ public sealed partial class DocumentView : UserControl
         };
     }
 
+    private void RemoveDraft()
+    {
+        if (_draft is null) return;
+        RemoveDraft(_draft);
+        _draft = null;
+    }
+
+    private static void RemoveDraft(Microsoft.UI.Xaml.Shapes.Rectangle draft)
+    {
+        if (draft.Parent is Panel parent) parent.Children.Remove(draft);
+    }
+
+    private void AddDraftToCanvas()
+    {
+        if (_draft is null) return;
+        CanvasArea.Children.Add(_draft);
+        _draft.HorizontalAlignment = HorizontalAlignment.Left;
+        _draft.VerticalAlignment = VerticalAlignment.Top;
+    }
+
+    private void MarkDirty()
+    {
+        DirtyText.Visibility = Visibility.Visible;
+    }
+
+    private EditSnapshot Capture() =>
+        new(_pdfPath, _pageCount, _pageSizes.ToList(), _pageIndex, _rotation);
+
+    private void PushUndo(EditSnapshot snapshot)
+    {
+        _undo.Push(snapshot);
+        _redo.Clear();
+        UpdateEditMenu();
+    }
+
+    private void UpdateEditMenu()
+    {
+        UndoMenuItem.IsEnabled = _undo.Count > 0;
+        RedoMenuItem.IsEnabled = _redo.Count > 0;
+    }
+
+    private async void Undo_Click(object sender, RoutedEventArgs e)
+    {
+        if (_undo.Count == 0) return;
+        _redo.Push(Capture());
+        await ApplySnapshotAsync(_undo.Pop());
+        UpdateEditMenu();
+        StatusMode.Text = "已撤销";
+    }
+
+    private async void Redo_Click(object sender, RoutedEventArgs e)
+    {
+        if (_redo.Count == 0) return;
+        _undo.Push(Capture());
+        await ApplySnapshotAsync(_redo.Pop());
+        UpdateEditMenu();
+        StatusMode.Text = "已重做";
+    }
+
+    private async Task ApplySnapshotAsync(EditSnapshot snapshot)
+    {
+        CancelTool_Click(this, new RoutedEventArgs());
+        _pdfPath = snapshot.PdfPath;
+        _pageCount = Math.Max(1, snapshot.PageCount);
+        _pageSizes = snapshot.PageSizes.ToList();
+        while (_pageSizes.Count < _pageCount) _pageSizes.Add((595.28, 841.89));
+        _pageIndex = Math.Clamp(snapshot.PageIndex, 0, _pageCount - 1);
+        _rotation = snapshot.Rotation;
+        PagesText.Text = _pageCount.ToString(CultureInfo.InvariantCulture);
+        UpdatePageStatus();
+        BuildPageList();
+        MarkDirty();
+        await RenderCurrentAsync();
+    }
+
+    private async Task ApplyEditAsync(EditResult edit, int preferredPage, string status)
+    {
+        _pdfPath = edit.PdfPath;
+        _pageCount = Math.Max(1, edit.Pages);
+        _pageSizes = edit.PageSizes
+            .Select(pair => pair.Length >= 2
+                ? ((double)pair[0], (double)pair[1])
+                : (595.28, 841.89))
+            .Take(_pageCount)
+            .ToList();
+        while (_pageSizes.Count < _pageCount) _pageSizes.Add((595.28, 841.89));
+        _pageIndex = Math.Clamp(preferredPage, 0, _pageCount - 1);
+        PagesText.Text = _pageCount.ToString(CultureInfo.InvariantCulture);
+        UpdatePageStatus();
+        BuildPageList();
+        MarkDirty();
+        await RenderCurrentAsync();
+        StatusMode.Text = status;
+    }
+
+    private async void RotateLeft_Click(object sender, RoutedEventArgs e) => await RotatePageAsync(270);
+
+    private async void RotateRight_Click(object sender, RoutedEventArgs e) => await RotatePageAsync(90);
+
+    private async Task RotatePageAsync(int degrees)
+    {
+        var before = Capture();
+        try
+        {
+            CancelTool_Click(this, new RoutedEventArgs());
+            var updated = await Task.Run(() => Engine.RotatePage(_pdfPath, _pageIndex, degrees));
+            PushUndo(before);
+            _rotation = 0;
+            await ApplyEditAsync(updated, _pageIndex, $"已旋转第 {_pageIndex + 1} 页");
+        }
+        catch (Exception error)
+        {
+            await ShowErrorAsync("旋转页面失败", error.Message);
+        }
+    }
+
+    private async void DeletePage_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pageCount <= 1)
+        {
+            await ShowErrorAsync("删除页面", "文档至少需要保留一页。");
+            return;
+        }
+        var dialog = new ContentDialog
+        {
+            Title = "删除页面",
+            Content = $"确定删除第 {_pageIndex + 1} 页？此操作只修改本次阅读会话，保存副本后才会写入文件。",
+            PrimaryButtonText = "删除",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        var before = Capture();
+        try
+        {
+            CancelTool_Click(this, new RoutedEventArgs());
+            var updated = await Task.Run(() => Engine.DeletePage(_pdfPath, _pageIndex));
+            PushUndo(before);
+            await ApplyEditAsync(updated, Math.Min(_pageIndex, updated.Pages - 1), $"已删除第 {_pageIndex + 1} 页");
+        }
+        catch (Exception error)
+        {
+            await ShowErrorAsync("删除页面失败", error.Message);
+        }
+    }
+
     private void AnnotationLayer_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
         if (!_annotationTool) return;
-        var point = e.GetCurrentPoint(AnnotationOverlay).Position;
-        var origin = PageImage.TransformToVisual(AnnotationOverlay).TransformPoint(new Windows.Foundation.Point(0, 0));
+        var point = e.GetCurrentPoint(CanvasArea).Position;
+        var origin = PageImage.TransformToVisual(CanvasArea).TransformPoint(new Windows.Foundation.Point(0, 0));
         if (point.X < origin.X || point.Y < origin.Y ||
             point.X > origin.X + PageImage.Width || point.Y > origin.Y + PageImage.Height) return;
         _dragStart = point;
@@ -427,24 +625,25 @@ public sealed partial class DocumentView : UserControl
             Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(90, 15, 108, 189)),
             Stroke = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 15, 108, 189)),
             StrokeThickness = 1,
+            IsHitTestVisible = false,
+            Width = 0,
+            Height = 0,
         };
-        Canvas.SetLeft(_draft, point.X);
-        Canvas.SetTop(_draft, point.Y);
-        AnnotationOverlay.Children.Add(_draft);
-        AnnotationOverlay.CapturePointer(e.Pointer);
+        _draft.Margin = new Thickness(point.X, point.Y, 0, 0);
+        AddDraftToCanvas();
+        CanvasArea.CapturePointer(e.Pointer);
         e.Handled = true;
     }
 
     private void AnnotationLayer_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (_draft is null || !_annotationTool) return;
-        var point = e.GetCurrentPoint(AnnotationOverlay).Position;
+        var point = e.GetCurrentPoint(CanvasArea).Position;
         var left = Math.Min(_dragStart.X, point.X);
         var top = Math.Min(_dragStart.Y, point.Y);
         var width = Math.Abs(point.X - _dragStart.X);
         var height = Math.Abs(point.Y - _dragStart.Y);
-        Canvas.SetLeft(_draft, left);
-        Canvas.SetTop(_draft, top);
+        _draft.Margin = new Thickness(left, top, 0, 0);
         _draft.Width = width;
         _draft.Height = height;
         e.Handled = true;
@@ -455,36 +654,35 @@ public sealed partial class DocumentView : UserControl
         if (_draft is null || !_annotationTool) return;
         var draft = _draft;
         _draft = null;
-        AnnotationOverlay.ReleasePointerCapture(e.Pointer);
+        CanvasArea.ReleasePointerCapture(e.Pointer);
         var width = draft.Width;
         var height = draft.Height;
-        if (width < 4 || height < 4)
+        if (!double.IsFinite(width) || !double.IsFinite(height) || width < 4 || height < 4)
         {
-            AnnotationOverlay.Children.Clear();
+            RemoveDraft(draft);
             return;
         }
-        var origin = PageImage.TransformToVisual(AnnotationOverlay).TransformPoint(new Windows.Foundation.Point(0, 0));
-        var left = Canvas.GetLeft(draft) - origin.X;
-        var top = Canvas.GetTop(draft) - origin.Y;
-        var pageWidth = _info.PageWidth;
-        var pageHeight = _info.PageHeight;
-        var x1 = Math.Clamp(left / Math.Max(1, PageImage.Width), 0, 1) * pageWidth;
-        var x2 = Math.Clamp((left + width) / Math.Max(1, PageImage.Width), 0, 1) * pageWidth;
-        var yTop = (1 - Math.Clamp(top / Math.Max(1, PageImage.Height), 0, 1)) * pageHeight;
-        var yBottom = (1 - Math.Clamp((top + height) / Math.Max(1, PageImage.Height), 0, 1)) * pageHeight;
+        var origin = PageImage.TransformToVisual(CanvasArea).TransformPoint(new Windows.Foundation.Point(0, 0));
+        var left = draft.Margin.Left - origin.X;
+        var top = draft.Margin.Top - origin.Y;
+        var x1 = Math.Clamp(left / Math.Max(1, PageImage.Width), 0, 1);
+        var x2 = Math.Clamp((left + width) / Math.Max(1, PageImage.Width), 0, 1);
+        var y1 = Math.Clamp(top / Math.Max(1, PageImage.Height), 0, 1);
+        var y2 = Math.Clamp((top + height) / Math.Max(1, PageImage.Height), 0, 1);
+        RemoveDraft(draft);
+        var before = Capture();
         try
         {
-            var updated = await Task.Run(() => Engine.AddHighlight(_pdfPath, _pageIndex, x1, yBottom, x2, yTop));
-            _pdfPath = updated;
+            var updated = await Task.Run(() => Engine.AddHighlight(_pdfPath, _pageIndex, x1, y1, x2, y2));
             _annotationTool = false;
-            AnnotationOverlay.IsHitTestVisible = false;
-            AnnotationOverlay.Visibility = Visibility.Collapsed;
-            AnnotationOverlay.Children.Clear();
-            await RenderCurrentAsync();
+            CanvasScroll.IsHitTestVisible = true;
+            PushUndo(before);
+            await ApplyEditAsync(updated, _pageIndex, "已添加高亮");
         }
         catch (Exception error)
         {
-            AnnotationOverlay.Children.Clear();
+            _annotationTool = false;
+            CanvasScroll.IsHitTestVisible = true;
             await ShowErrorAsync("添加高亮失败", error.Message);
         }
         e.Handled = true;
@@ -492,8 +690,7 @@ public sealed partial class DocumentView : UserControl
 
     private void AnnotationLayer_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
     {
-        _draft = null;
-        if (AnnotationOverlay.Children.Count > 0) AnnotationOverlay.Children.Clear();
+        RemoveDraft();
     }
 
     private async void Root_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -510,7 +707,7 @@ public sealed partial class DocumentView : UserControl
         }
         else if (e.Key == Windows.System.VirtualKey.PageDown)
         {
-            _pageIndex = Math.Min(_info.Pages - 1, _pageIndex + 1);
+            _pageIndex = Math.Min(_pageCount - 1, _pageIndex + 1);
             UpdatePageStatus();
             await RenderCurrentAsync();
             e.Handled = true;

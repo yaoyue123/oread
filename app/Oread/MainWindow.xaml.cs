@@ -92,13 +92,12 @@ public sealed partial class MainWindow : Window
         UpdateThemeIcon();
     }
 
-    private void Tabs_TabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args)
+    private async void Tabs_TabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args)
     {
-        if (args.Tab is TabViewItem item && item.IsClosable)
-        {
-            sender.TabItems.Remove(item);
-            if (sender.TabItems.Count == 0) sender.TabItems.Add(CreateHomeTab());
-        }
+        if (args.Tab is not TabViewItem item || !item.IsClosable) return;
+        if (item.Content is DocumentView document && !await document.ConfirmCloseAsync()) return;
+        sender.TabItems.Remove(item);
+        if (sender.TabItems.Count == 0) sender.TabItems.Add(CreateHomeTab());
     }
 
     private void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)

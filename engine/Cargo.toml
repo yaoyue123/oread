@@ -1,6 +1,6 @@
 [package]
 name = "oread-core"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.92"
 license = "MIT"
@@ -18,7 +18,6 @@ encoding_rs = "0.8.44"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif"] }
 printpdf = { version = "0.13.1", default-features = false, features = ["png", "jpeg", "gif", "text_layout"] }
 pdfluent-jbig2 = "0.3.1"
-lopdf = "0.47.0"
 pdfium-render = { version = "0.9.7", default-features = false, features = ["pdfium_latest", "thread_safe"] }
 
 [dev-dependencies]

@@ -34,7 +34,7 @@ app/Oread/bin/x64/Debug/net8.0-windows10.0.19041.0/Oread.exe
 cargo test --manifest-path engine/Cargo.toml
 ```
 
-Rust 单测覆盖 OFD 解析、PDF 生成、CAJ/KDH 提取。UI 目前以构建 + 手工回归验证为主，后续增加 WinUI 自动化测试。
+Rust 单测覆盖 OFD 解析、PDF 生成、CAJ/KDH 提取、PDFium 渲染、高亮写入、页面旋转与页面删除。UI 目前以构建 + 手工回归验证为主，后续增加 WinUI 自动化测试。
 
 ## 调试
 

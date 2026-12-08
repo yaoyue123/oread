@@ -30,7 +30,10 @@ internal static partial class Engine
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     private static partial IntPtr oread_add_highlight(
-        string pdfPath, uint pageIndex, double x1, double y1, double x2, double y2, byte red, byte green, byte blue);
+        string pdfPath, uint pageIndex, double x1, double y1, double x2, double y2);
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr oread_delete_page(string pdfPath, uint pageIndex);
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     private static partial IntPtr oread_rotate_page(string pdfPath, uint pageIndex, int degrees);
@@ -47,9 +50,6 @@ internal static partial class Engine
         public uint Height;
         public uint Stride;
     }
-
-    private sealed record ErrorPayload(
-        [property: JsonPropertyName("error")] string? Error);
 
     public static DocumentInfo Open(string path)
     {
@@ -95,16 +95,22 @@ internal static partial class Engine
         }
     }
 
-    public static string AddHighlight(string pdfPath, int pageIndex, double x1, double y1, double x2, double y2)
+    public static EditResult AddHighlight(string pdfPath, int pageIndex, double x1, double y1, double x2, double y2)
     {
-        var pointer = oread_add_highlight(pdfPath, (uint)pageIndex, x1, y1, x2, y2, 15, 108, 189);
-        return ReadPathPayload(pointer);
+        var pointer = oread_add_highlight(pdfPath, (uint)pageIndex, x1, y1, x2, y2);
+        return ReadEditResult(pointer);
     }
 
-    public static string RotatePage(string pdfPath, int pageIndex, int degrees)
+    public static EditResult DeletePage(string pdfPath, int pageIndex)
+    {
+        var pointer = oread_delete_page(pdfPath, (uint)pageIndex);
+        return ReadEditResult(pointer);
+    }
+
+    public static EditResult RotatePage(string pdfPath, int pageIndex, int degrees)
     {
         var pointer = oread_rotate_page(pdfPath, (uint)pageIndex, degrees);
-        return ReadPathPayload(pointer);
+        return ReadEditResult(pointer);
     }
 
     public static string PageText(string pdfPath, int pageIndex)
@@ -129,7 +135,7 @@ internal static partial class Engine
         finally { oread_free_string(pointer); }
     }
 
-    private static string ReadPathPayload(IntPtr pointer)
+    private static EditResult ReadEditResult(IntPtr pointer)
     {
         if (pointer == IntPtr.Zero) throw new InvalidOperationException("文档引擎没有返回结果");
         try
@@ -137,8 +143,8 @@ internal static partial class Engine
             var json = Marshal.PtrToStringUTF8(pointer) ?? string.Empty;
             var error = JsonSerializer.Deserialize<ErrorPayload>(json);
             if (!string.IsNullOrWhiteSpace(error?.Error)) throw new InvalidOperationException(error.Error);
-            var payload = JsonSerializer.Deserialize<PathPayload>(json);
-            return payload?.PdfPath ?? throw new InvalidOperationException("编辑结果为空");
+            var payload = JsonSerializer.Deserialize<EditResult>(json);
+            return payload ?? throw new InvalidOperationException("编辑结果为空");
         }
         finally
         {
@@ -146,8 +152,7 @@ internal static partial class Engine
         }
     }
 
-    private sealed record PathPayload(
-        [property: JsonPropertyName("pdf_path")] string? PdfPath,
+    private sealed record ErrorPayload(
         [property: JsonPropertyName("error")] string? Error);
 
     private static string? LastError()
@@ -160,3 +165,8 @@ internal static partial class Engine
 }
 
 internal sealed record RenderedPage(int Width, int Height, int Stride, byte[] Bgra);
+
+internal sealed record EditResult(
+    [property: JsonPropertyName("pdf_path")] string PdfPath,
+    [property: JsonPropertyName("pages")] int Pages,
+    [property: JsonPropertyName("page_sizes")] float[][] PageSizes);
