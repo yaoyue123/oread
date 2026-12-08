@@ -8,19 +8,14 @@
                   ExpandedModeThresholdWidth="1200"
                   IsPaneToggleButtonVisible="False"
                   IsSettingsVisible="False"
+                  ItemInvoked="Nav_ItemInvoked"
                   IsBackButtonVisible="Collapsed">
     <NavigationView.MenuItems>
       <NavigationViewItem x:Name="RecentItem" Content="最近打开" Tag="recent">
         <NavigationViewItem.Icon><FontIcon Glyph="&#xE81C;" /></NavigationViewItem.Icon>
       </NavigationViewItem>
-      <NavigationViewItem Content="收藏" Tag="favorites">
-        <NavigationViewItem.Icon><FontIcon Glyph="&#xE734;" /></NavigationViewItem.Icon>
-      </NavigationViewItem>
       <NavigationViewItem Content="转换队列" Tag="queue">
         <NavigationViewItem.Icon><FontIcon Glyph="&#xE8F1;" /></NavigationViewItem.Icon>
-      </NavigationViewItem>
-      <NavigationViewItem Content="示例" Tag="samples">
-        <NavigationViewItem.Icon><FontIcon Glyph="&#xE8A5;" /></NavigationViewItem.Icon>
       </NavigationViewItem>
     </NavigationView.MenuItems>
     <ScrollViewer>

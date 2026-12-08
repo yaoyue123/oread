@@ -118,6 +118,19 @@ public sealed partial class HomeView : UserControl
         return time.ToLocalTime().ToString("MM-dd");
     }
 
+    private async void Nav_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.InvokedItemContainer is not NavigationViewItem item || item.Tag as string != "queue") return;
+        var dialog = new ContentDialog
+        {
+            Title = "转换队列",
+            Content = "暂无任务。OFD → PDF、CAJ/KDH → PDF 可在“快速开始”中直接导出；批量队列将在 M3 接入。",
+            CloseButtonText = "知道了",
+            XamlRoot = XamlRoot,
+        };
+        await dialog.ShowAsync();
+    }
+
     private void OpenButton_Click(object sender, RoutedEventArgs e) =>
         OpenRequested?.Invoke(this, EventArgs.Empty);
 
