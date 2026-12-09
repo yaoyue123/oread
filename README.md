@@ -44,8 +44,9 @@
 > 不用 CAJViewer，不用在线转换网站，不登录账号；文件只在本机打开。
 
 <p align="center">
-  <img src="docs/screenshot-home.png" alt="开阅 oread：Windows 原生 OFD / CAJ / PDF 阅读器首页" width="900">
+  <img src="docs/demo.gif" alt="开阅 oread 演示：从最近文件打开 OFD，阅读并拖拽高亮" width="900">
 </p>
+<p align="center"><sub>首页 → 打开 OFD → 阅读 → 拖拽高亮，全程本地。</sub></p>
 
 ## 为什么做开阅
 
